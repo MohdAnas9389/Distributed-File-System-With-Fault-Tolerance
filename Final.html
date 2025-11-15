@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Distributed File System with Fault Tolerance</title>
+<style>
+    body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: #0a0f1f;
+        color: #e0e0e0;
+        line-height: 1.45;
+    }
+    header {
+        padding: 20px;
+        text-align: center;
+        background: #111829;
+        box-shadow: 0 0 15px #00eaff;
+        color: #00eaff;
+    }
+    .container {
+        width: 90%;
+        margin: auto;
+        margin-top: 20px;
+    }
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+        margin-top: 20px;
+    }
+    .node-card {
+        background: #111829;
+        padding: 26px;
+        border-radius: 12px;
+        box-shadow: 0 0 12px #00eaff;
+        line-height: 1.35;
+    }
+    button {
+        padding: 8px 14px;
+        background: #00eaff;
+        color: black;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        margin: 5px 0;
+        font-weight: bold;
+    }
+    button:hover {
+        background: #029ec7;
+    }
+    canvas {
+        width: 100%;
+        background: #00040d; /* dark background */
+        border: 2px solid #00eaff;
+        border-radius: 8px;
+    }
+    .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 10px;
+    }
+    .nodeActions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+    }
+    #logs {
+        background: #111829;
+        padding: 15px;
+        border-radius: 10px;
+        box-shadow: 0 0 10px #00eaff;
+        height: 200px;
+        overflow-y: auto;
+        margin-top: 25px;
+        white-space: pre-line;
+    }
+</style>
+</head>
+<body>
+<header>
+    <h1>Distributed File System with Fault Tolerance</h1>
+</header>
+
+<div class="container">
+    <h2>Project Overview</h2>
+    <p>This system simulates a distributed file system with fault tolerance across nodes.</p>
+
+    <h2>Live Cluster Health Graph (ECG Style)</h2>
+    <canvas id="healthGraph" width="900" height="250"></canvas>
+
+    <div class="controls">
+        <button onclick="triggerRandomFailure()">Random Fail (5–15s)</button>
+        <button onclick="recoverAll()">Recover All</button>
+    </div>
+
+    <h2>Cluster Nodes</h2>
+    <div id="nodes" class="grid"></div>
+
+    <h2>System Logs</h2>
+    <div id="logs"></div>
+</div>
+
+<script>
+const totalNodes = 6;
+let nodeStatus = Array(totalNodes).fill(true);
+let nodeFiles = Array.from({ length: totalNodes }, () => []);
+let graphX = 0;
+let lastY = null;
+
+function log(message) {
+    const logs = document.getElementById("logs");
+    const timestamp = new Date().toLocaleTimeString();
+    logs.innerText += `[${timestamp}] ${message}\n`;
+    logs.scrollTop = logs.scrollHeight;
+}
+
+function drawGraph() {
+    const canvas = document.getElementById("healthGraph");
+    const ctx = canvas.getContext("2d");
+
+    const active = nodeStatus.filter(x => x).length;
+    const y = canvas.height - active * 30;
+
+    ctx.strokeStyle = "#00aaff"; /* neon blue */
+    ctx.shadowColor = "#00aaff";
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+    if (lastY === null) lastY = y;
+
+    ctx.moveTo(graphX - 4, lastY);
+    ctx.lineTo(graphX, y);
+    ctx.stroke();
+
+    lastY = y;
+    graphX += 4;
+
+    if (graphX >= canvas.width) {
+        graphX = 0;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+}
+
+setInterval(drawGraph, 500);
+
+function renderNodes() {
+    const container = document.getElementById("nodes");
+    container.innerHTML = "";
+
+    for (let i = 0; i < totalNodes; i++) {
+        const card = document.createElement("div");
+        card.className = "node-card";
+
+        card.innerHTML = `
+            <h3 style="margin-top:0;margin-bottom:10px;">Node ${i + 1}</h3>
+            <p>Status: <span id="status-${i}" style="color:${nodeStatus[i] ? '#00ff99' : '#ff0044'};">
+                ${nodeStatus[i] ? 'Active' : 'Failed'}
+            </span></p>
+
+            <input type="file" id="file-${i}" />
+            <button onclick="uploadFile(${i})">Upload File</button>
+
+            <div class="nodeActions">
+                <button onclick="inspectNode(${i})">Inspect</button>
+                <button onclick="failNode(${i})">Fail</button>
+                <button onclick="recoverNode(${i})">Recover</button>
+            </div>
+        `;
+
+        container.appendChild(card);
+    }
+}
+
+function failNode(index) {
+    if (!nodeStatus[index]) return;
+    nodeStatus[index] = false;
+    updateStatus(index);
+    log(`Node ${index + 1} FAILED.`);
+}
+
+function recoverNode(index) {
+    if (nodeStatus[index]) return;
+    nodeStatus[index] = true;
+    updateStatus(index);
+    log(`Node ${index + 1} RECOVERED. Resyncing files...`);
+
+    const allFiles = new Set(nodeFiles.flat());
+    nodeFiles[index] = Array.from(allFiles);
+}
+
+function updateStatus(index) {
+    const span = document.getElementById(`status-${index}`);
+    span.textContent = nodeStatus[index] ? "Active" : "Failed";
+    span.style.color = nodeStatus[index] ? "#00ff99" : "#ff0044";
+}
+
+function recoverAll() {
+    for (let i = 0; i < totalNodes; i++) {
+        if (!nodeStatus[i]) recoverNode(i);
+    }
+    log("All nodes recovered.");
+    renderNodes();
+}
+
+function triggerRandomFailure() {
+    const delay = Math.floor(Math.random() * 11) + 5;
+    log(`Random failure scheduled in ${delay} seconds.`);
+
+    setTimeout(() => {
+        const upNodes = nodeStatus.map((st, i) => st ? i : -1).filter(i => i !== -1);
+        if (!upNodes.length) return;
+        const failIndex = upNodes[Math.floor(Math.random() * upNodes.length)];
+        failNode(failIndex);
+    }, delay * 1000);
+}
+
+function uploadFile(nodeIndex) {
+    const input = document.getElementById(`file-${nodeIndex}`);
+    if (!input.files.length) return alert("Please select a file first.");
+
+    const file = input.files[0].name;
+
+    nodeFiles = nodeFiles.map(files => [...files, file]);
+
+    log(`File '${file}' uploaded and replicated to ALL nodes.`);
+    alert(`File '${file}' replicated to all nodes.`);
+}
+
+function inspectNode(index) {
+    if (!nodeStatus[index]) return alert("Node is down.");
+
+    const files = nodeFiles[index];
+    alert(files.length ? `Files on Node ${index + 1}:
+${files.join("\n")}` : "No files stored.");
+}
+
+renderNodes();
+</script>
+</body>
+</html>
